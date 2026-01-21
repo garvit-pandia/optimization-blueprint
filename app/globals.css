@@ -1,26 +1,33 @@
 @import "tailwindcss";
 
 :root {
-  /* Color Palette */
-  --background: #050505;
-  --foreground: #ededed;
-  
-  --neon-green: #39FF14;
-  --cyber-blue: #00F0FF;
-  --alert-red: #FF2A2A;
-  
-  --surface: #0A0A0A;
-  --surface-border: #1A1A1A;
+  /* Color Palette - Clinical Precision Theme */
+  --background: #0B1015;
+  /* Deep Navy */
+  --foreground: #F0F4F8;
+  /* Ice White */
+
+  --neon-green: #00E5FF;
+  /* Cyan (replaces green) */
+  --cyber-blue: #8080FF;
+  /* Lavender */
+  --alert-red: #FF4444;
+  /* Clinical Red */
+
+  --surface: #161F29;
+  /* Gunmetal */
+  --surface-border: #2C3E50;
+  /* Blue Grey Border */
 }
 
 @theme inline {
   --color-background: var(--background);
   --color-foreground: var(--foreground);
-  
+
   --color-neon-green: var(--neon-green);
   --color-cyber-blue: var(--cyber-blue);
   --color-alert-red: var(--alert-red);
-  
+
   --color-surface: var(--surface);
   --color-surface-border: var(--surface-border);
 
@@ -37,20 +44,20 @@ body {
 
 /* Custom Utilities */
 .scanline {
-  background: linear-gradient(
-    to bottom,
-    rgba(255, 255, 255, 0),
-    rgba(255, 255, 255, 0) 50%,
-    rgba(0, 0, 0, 0.2) 50%,
-    rgba(0, 0, 0, 0.2)
-  );
+  background: linear-gradient(to bottom,
+      rgba(255, 255, 255, 0),
+      rgba(255, 255, 255, 0) 50%,
+      rgba(0, 0, 0, 0.2) 50%,
+      rgba(0, 0, 0, 0.2));
   background-size: 100% 4px;
   pointer-events: none;
 }
 
 .glass {
-  background: rgba(10, 10, 10, 0.7);
+  background: rgba(22, 31, 41, 0.7);
+  /* Matching Gunmetal Surface */
   backdrop-filter: blur(10px);
   -webkit-backdrop-filter: blur(10px);
-  border: 1px solid rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(0, 229, 255, 0.1);
+  /* Cyan border hint */
 }
