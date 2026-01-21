@@ -1,126 +1,146 @@
 "use client";
 
 import React, { useRef, useMemo, useState, useEffect } from "react";
-import { Canvas, useFrame } from "@react-three/fiber";
+import { Canvas, useFrame, useThree } from "@react-three/fiber";
 import * as THREE from "three";
-import { EffectComposer, Bloom, Noise, Vignette } from "@react-three/postprocessing";
+import { EffectComposer, Bloom, Noise } from "@react-three/postprocessing";
+import { Environment, Float, MeshTransmissionMaterial } from "@react-three/drei";
 
 // Constants
-const PARTICLE_COUNT = 4000; // Increased for density
-const CONNECT_DISTANCE = 2.5;
-const CLICK_BURST_FORCE = 5.0;
+const SHARD_COUNT = 400; // Number of shards
+const PYRAMID_SIZE = 4;
+const CHAOS_RADIUS = 15;
+const CYBER_BLUE = "#8080FF";
 
-interface DNAStrandProps {
-    mouse: React.MutableRefObject<{ x: number; y: number }>;
+interface ShardsProps {
+    mouse: React.MutableRefObject<{ x: number; y: number; speed: number }>;
 }
 
-function DNAStrand({ mouse }: DNAStrandProps) {
+function Shards({ mouse }: ShardsProps) {
     const meshRef = useRef<THREE.InstancedMesh>(null);
-    const [hovered, setHover] = useState(false);
     const [clicked, setClicked] = useState(false);
 
-    // Generate particle positions in a double helix
-    const { positions, colors, scales, originalPositions } = useMemo(() => {
-        const pos = new Float32Array(PARTICLE_COUNT * 3);
-        const col = new Float32Array(PARTICLE_COUNT * 3);
-        const sca = new Float32Array(PARTICLE_COUNT);
-        const orig = new Float32Array(PARTICLE_COUNT * 3);
+    // Initialize positions
+    const { pyramidPositions, randomOffsets, rotations, scales } = useMemo(() => {
+        const pyrPos = new Float32Array(SHARD_COUNT * 3);
+        const randOff = new Float32Array(SHARD_COUNT * 3);
+        const rot = new Float32Array(SHARD_COUNT * 3);
+        const sca = new Float32Array(SHARD_COUNT);
 
-        const color1 = new THREE.Color("#00E5FF"); // Neon Green/Cyan
-        const color2 = new THREE.Color("#8080FF"); // Cyber Blue
+        for (let i = 0; i < SHARD_COUNT; i++) {
+            // PYRAMID FORMATION LOGIC
+            // We distribute points on 4 faces of a pyramid
+            const face = Math.floor(Math.random() * 4);
+            // Barycentric coordinates for triangle
+            let r1 = Math.random();
+            let r2 = Math.random();
+            if (r1 + r2 > 1) { r1 = 1 - r1; r2 = 1 - r2; }
 
-        for (let i = 0; i < PARTICLE_COUNT; i++) {
-            // Helix Math
-            const t = (i / PARTICLE_COUNT) * Math.PI * 20; // Twists
-            const radius = 5 + Math.random() * 2; // Tube radius
-            const offset = (i % 2 === 0 ? 0 : Math.PI); // Double strands
+            const h = PYRAMID_SIZE; // Height
+            const w = PYRAMID_SIZE; // Base width
 
-            // Add some random scatter for "broken/organic" look
-            const scatterX = (Math.random() - 0.5) * 2;
-            const scatterY = (Math.random() - 0.5) * 50; // Long vertical spread
-            const scatterZ = (Math.random() - 0.5) * 2;
+            let x = 0, y = 0, z = 0;
 
-            let x = Math.cos(t + offset) * radius + scatterX;
-            let y = (i / PARTICLE_COUNT) * 60 - 30 + scatterY; // Spread vertically
-            let z = Math.sin(t + offset) * radius + scatterZ;
+            // Simple Pyramid approximation: 
+            // Apex at (0, h/2, 0), Base corners at (+-w/2, -h/2, +-w/2)
+            // Let's generate randomly inside a cone/pyramid volume for volume look
+            // Or surface. Let's do surface for "shell"
 
-            // Fill arrays
-            pos[i * 3] = x;
-            pos[i * 3 + 1] = y;
-            pos[i * 3 + 2] = z;
+            // Simplified: random point in base [-w, w] then scale by Y height
+            const heightPercent = Math.random(); // 0 (base) to 1 (tip)
+            y = (heightPercent - 0.5) * h * 2; // -h to +h
+            const layerScale = 1 - heightPercent;
+            x = (Math.random() - 0.5) * w * 2 * layerScale;
+            z = (Math.random() - 0.5) * w * 2 * layerScale;
 
-            orig[i * 3] = x;
-            orig[i * 3 + 1] = y;
-            orig[i * 3 + 2] = z;
+            // Store target pyramid position
+            pyrPos[i * 3] = x;
+            pyrPos[i * 3 + 1] = y;
+            pyrPos[i * 3 + 2] = z;
 
-            // Colors
-            const mixedColor = color1.clone().lerp(color2, Math.random());
-            col[i * 3] = mixedColor.r;
-            col[i * 3 + 1] = mixedColor.g;
-            col[i * 3 + 2] = mixedColor.b;
+            // Chaos Offsets (velocity vectors effectively)
+            randOff[i * 3] = (Math.random() - 0.5) * CHAOS_RADIUS;
+            randOff[i * 3 + 1] = (Math.random() - 0.5) * CHAOS_RADIUS;
+            randOff[i * 3 + 2] = (Math.random() - 0.5) * CHAOS_RADIUS;
 
-            // Scale
-            sca[i] = Math.random() * 0.15 + 0.05;
+            // Rotations
+            rot[i * 3] = Math.random() * Math.PI;
+            rot[i * 3 + 1] = Math.random() * Math.PI;
+            rot[i * 3 + 2] = Math.random() * Math.PI;
+
+            // Scales (Shards are irregular)
+            sca[i] = Math.random() * 0.4 + 0.1;
         }
-
-        return { positions: pos, colors: col, scales: sca, originalPositions: orig };
+        return { pyramidPositions: pyrPos, randomOffsets: randOff, rotations: rot, scales: sca };
     }, []);
 
-    // Update loop
+    // Animation State
+    // We need to store current positions to interpolate smoothly
+    const currentPositions = useMemo(() => new Float32Array(SHARD_COUNT * 3), []);
+
+    // We initialize current positions to pyramid positions
+    useMemo(() => {
+        for (let i = 0; i < SHARD_COUNT * 3; i++) currentPositions[i] = pyramidPositions[i];
+    }, [pyramidPositions, currentPositions]);
+
     useFrame((state, delta) => {
         if (!meshRef.current) return;
 
         const time = state.clock.getElapsedTime();
         const dummy = new THREE.Object3D();
-        const color = new THREE.Color();
 
-        // Mouse Interaction Math
-        // Convert mouse (-1 to 1) to rotation influence
-        const targetRotationY = mouse.current.x * 0.5;
-        const targetRotationX = mouse.current.y * 0.5;
+        // Calculate "Entropy" based on mouse speed
+        // mouse.current.speed decays slowly if not moving
+        mouse.current.speed = THREE.MathUtils.lerp(mouse.current.speed, 0, 0.05);
 
-        // Smoothly rotate the whole group
-        meshRef.current.rotation.y = THREE.MathUtils.lerp(meshRef.current.rotation.y, targetRotationY + time * 0.05, 0.05); // Continuous slow spin + mouse
-        meshRef.current.rotation.x = THREE.MathUtils.lerp(meshRef.current.rotation.x, targetRotationX, 0.05);
+        // Chaos factor: 0 = Order (Pyramid), 1 = Chaos
+        // The faster the mouse, the more chaos.
+        const chaos = Math.min(mouse.current.speed * 8.0, 1.2);
 
-        for (let i = 0; i < PARTICLE_COUNT; i++) {
+        // Rotation of the entire group (slow spin)
+        meshRef.current.rotation.y += delta * 0.1;
+
+        for (let i = 0; i < SHARD_COUNT; i++) {
             const i3 = i * 3;
-            let x = originalPositions[i3];
-            let y = originalPositions[i3 + 1];
-            let z = originalPositions[i3 + 2];
 
-            // "Breathing" / Pulsing animation
-            const pulse = Math.sin(time * 2 + y * 0.5) * 0.5 + 1;
+            // Target Position Logic
+            // P_target = P_pyramid + (ChaosVector * ChaosStrength)
+            const tx = pyramidPositions[i3] + randomOffsets[i3] * chaos;
+            const ty = pyramidPositions[i3 + 1] + randomOffsets[i3 + 1] * chaos;
+            const tz = pyramidPositions[i3 + 2] + randomOffsets[i3 + 2] * chaos;
 
-            // Helix twist animation
-            // We modify the position slightly based on time to make it feel "alive"
-            const twistOffset = Math.sin(time * 0.5 + y * 0.2) * 2;
+            // Interpolate current position towards target
+            // If clicked (Phase Shift), we freeze or explode? 
+            // User said: "Lose gravity, freeze, pulse". 
+            // Let's stop position updates if clicked, but pulse scale/rotn.
 
-            let newX = x + Math.cos(time + y) * 0.2;
-            let newZ = z + Math.sin(time + y) * 0.2;
-
-            // Click Burst Effect
-            // If clicked, expand points outward from center
-            if (clicked) {
-                const dist = Math.sqrt(x * x + z * z);
-                const dirX = x / dist;
-                const dirZ = z / dist;
-                newX += dirX * CLICK_BURST_FORCE;
-                newZ += dirZ * CLICK_BURST_FORCE;
-                // y += (Math.random() - 0.5) * CLICK_BURST_FORCE; // Vertical scatter
+            if (!clicked) {
+                currentPositions[i3] = THREE.MathUtils.lerp(currentPositions[i3], tx, 0.03); // Smooth lerp
+                currentPositions[i3 + 1] = THREE.MathUtils.lerp(currentPositions[i3 + 1], ty, 0.03);
+                currentPositions[i3 + 2] = THREE.MathUtils.lerp(currentPositions[i3 + 2], tz, 0.03);
             }
 
-            dummy.position.set(newX, y + Math.sin(time + x) * 1, newZ);
+            // Apply Phase Shift Pulse (Wireframe reveal effect handled in material or via scale glitch)
+            const pulse = clicked ? Math.sin(time * 10 + i) * 0.2 + 1.0 : 1.0;
 
-            // Scale pulse
-            const scale = scales[i] * pulse * (clicked ? 2.5 : 1);
+            dummy.position.set(
+                currentPositions[i3],
+                currentPositions[i3 + 1] + (clicked ? Math.sin(time * 2 + i) * 0.5 : 0), // Gentle levitation when frozen
+                currentPositions[i3 + 2]
+            );
+
+            // Rotate individual shards
+            dummy.rotation.set(
+                rotations[i3] + time * (chaos + 0.1),
+                rotations[i3 + 1] + time * (chaos + 0.1),
+                rotations[i3 + 2]
+            );
+
+            const scale = scales[i] * pulse;
             dummy.scale.set(scale, scale, scale);
 
             dummy.updateMatrix();
             meshRef.current.setMatrixAt(i, dummy.matrix);
-
-            // Color update (optional, e.g. flash white on click)
-            // meshRef.current.setColorAt(i, ...)
         }
         meshRef.current.instanceMatrix.needsUpdate = true;
     });
@@ -128,44 +148,74 @@ function DNAStrand({ mouse }: DNAStrandProps) {
     // Handle click reset
     useEffect(() => {
         if (clicked) {
-            const timer = setTimeout(() => setClicked(false), 200); // Burst duration
+            const timer = setTimeout(() => setClicked(false), 2000); // 2 seconds phase shift
             return () => clearTimeout(timer);
         }
     }, [clicked]);
 
-    // Window click listener
+    // Global click listener
     useEffect(() => {
         const handleClick = () => {
             setClicked(true);
         };
-        window.addEventListener('mousedown', handleClick); // Global click
+        window.addEventListener('mousedown', handleClick);
         return () => window.removeEventListener('mousedown', handleClick);
     }, []);
 
     return (
         <instancedMesh
             ref={meshRef}
-            args={[undefined, undefined, PARTICLE_COUNT]}
+            args={[undefined, undefined, SHARD_COUNT]}
         >
-            <icosahedronGeometry args={[1, 0]} />
-            <meshStandardMaterial
-                color="#F0F4F8"
-                emissive="#00E5FF"
-                emissiveIntensity={0.5}
-                roughness={0.1}
-                metalness={0.8}
-                wireframe={false}
+            <octahedronGeometry args={[1, 0]} /> {/* Diamond/Shard shape */}
+
+            {/* 
+         We toggle between two materials using the `groups` or just re-rendering? 
+         InstancedMesh makes material switching per-instance hard without custom shader.
+         However, for "Phase Shift", we can globally switch the material roughly by 
+         changing properties.
+      */}
+
+            {/* High Quality Glass Material */}
+            <MeshTransmissionMaterial
+                resolution={512}
+                distortion={0.5}
+                color={clicked ? "#FFFFFF" : CYBER_BLUE} // White flash on click
+                thickness={1.5}
+                anisotropy={1}
+                chromaticAberration={0.5}
+                wireframe={clicked} // The requirement: change to wireframe
+                roughness={0.2}
+                clearcoat={1}
+                attenuationDistance={5}
+                attenuationColor={CYBER_BLUE}
+                background={new THREE.Color("#0B1015")}
             />
         </instancedMesh>
     );
 }
 
 export default function Background3D() {
-    const mouse = useRef({ x: 0, y: 0 });
+    const mouse = useRef({ x: 0, y: 0, speed: 0 });
+    const prevMouse = useRef({ x: 0, y: 0, time: 0 });
 
     const handleMouseMove = (event: MouseEvent) => {
-        mouse.current.x = (event.clientX / window.innerWidth) * 2 - 1;
-        mouse.current.y = -(event.clientY / window.innerHeight) * 2 + 1;
+        const now = performance.now();
+        const dt = Math.max(1, now - prevMouse.current.time);
+
+        const x = (event.clientX / window.innerWidth) * 2 - 1;
+        const y = -(event.clientY / window.innerHeight) * 2 + 1;
+
+        // Calculate speed
+        const dx = x - prevMouse.current.x;
+        const dy = y - prevMouse.current.y;
+        const speed = Math.sqrt(dx * dx + dy * dy) / dt * 1000; // Normalized speed
+
+        mouse.current.x = x;
+        mouse.current.y = y;
+        mouse.current.speed = Math.min(speed, 5); // Cap speed
+
+        prevMouse.current = { x, y, time: now };
     };
 
     useEffect(() => {
@@ -176,27 +226,30 @@ export default function Background3D() {
     return (
         <div className="fixed inset-0 z-[-1] bg-[#0B1015]">
             <Canvas
-                camera={{ position: [0, 0, 30], fov: 45 }}
+                camera={{ position: [0, 0, 15], fov: 35 }}
                 gl={{ antialias: true, alpha: false }}
-                dpr={[1, 2]} // Optimize for high DPI
+                dpr={[1, 2]}
             >
                 <color attach="background" args={["#0B1015"]} />
 
-                {/* Cinematic Lighting */}
-                <ambientLight intensity={0.2} />
-                <pointLight position={[10, 10, 10]} intensity={1} color="#00E5FF" />
-                <pointLight position={[-10, -10, -10]} intensity={1.5} color="#8080FF" />
+                {/* Environment map for glass reflections */}
+                <Environment preset="city" />
 
-                <DNAStrand mouse={mouse} />
+                <ambientLight intensity={0.5} />
+                <pointLight position={[10, 10, 10]} intensity={2} color={CYBER_BLUE} />
 
-                {/* Post Processing for "Glow" and "Cinematic" feel */}
+                <Float speed={2} rotationIntensity={0.5} floatIntensity={0.5}>
+                    <Shards mouse={mouse} />
+                </Float>
+
                 <EffectComposer multisampling={0}>
-                    <Bloom luminanceThreshold={0.5} luminanceSmoothing={0.9} height={300} intensity={0.5} />
+                    {/* Subtle bloom for the "Glowing" pyramid feel */}
+                    <Bloom luminanceThreshold={0.8} luminanceSmoothing={0.5} intensity={0.8} />
+                    {/* Noise for "Film" look */}
                     <Noise opacity={0.05} />
-                    <Vignette eskil={false} offset={0.1} darkness={0.8} />
                 </EffectComposer>
 
-                <fog attach="fog" args={['#0B1015', 20, 90]} />
+                <fog attach="fog" args={['#0B1015', 5, 30]} />
             </Canvas>
         </div>
     );
