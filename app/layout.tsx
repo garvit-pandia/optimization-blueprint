@@ -1,7 +1,8 @@
 import type { Metadata } from "next";
 import { Inter, Share_Tech_Mono } from "next/font/google";
 import "./globals.css";
-import { Background3D } from "@/components/Background3D";
+import Background3D from "@/components/Background3D";
+
 import { Navbar } from "@/components/Navbar";
 import { ScanlineOverlay } from "@/components/ScanlineOverlay";
 import { Footer } from "@/components/Footer";
