@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { Inter, Share_Tech_Mono } from "next/font/google";
 import "./globals.css";
+import { Background3D } from "@/components/Background3D";
 import { Navbar } from "@/components/Navbar";
 import { ScanlineOverlay } from "@/components/ScanlineOverlay";
 import { Footer } from "@/components/Footer";
@@ -32,6 +33,7 @@ export default function RootLayout({
         className={`${inter.variable} ${shareTechMono.variable} antialiased min-h-screen flex flex-col`}
       >
         <ScanlineOverlay />
+        <Background3D />
         <Navbar />
         <main className="flex-grow pt-16">
           {children}
